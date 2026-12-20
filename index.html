@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#183c2b"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TRACTOR NAVI">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<title>TRACTOR NAVI V3</title>
+<style>
+:root{--g:#183c2b;--g2:#24563c;--bg:#f1f5f1;--ink:#17231b;--muted:#647168;--line:#dce5dc;--amber:#fff1d9;--red:#fde8e6;--green:#e6f4e9;--blue:#e8f1fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:var(--g);color:white;padding:calc(12px + env(safe-area-inset-top)) 16px 13px;display:flex;justify-content:space-between;align-items:center}
+.brand{font-weight:900;letter-spacing:1px;font-size:18px}.sub{font-size:11px;color:#c9dccf;margin-top:3px}
+main{max-width:1120px;margin:auto;padding:12px 12px 36px}.notice{padding:12px;border-radius:12px;background:var(--amber);color:#75440e;font-size:12px;line-height:1.45;margin-bottom:12px}
+#map{height:48vh;min-height:330px;border-radius:16px;border:1px solid var(--line);z-index:1}.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:12px}
+h2{font-size:16px;margin:0 0 10px}.small{font-size:12px;color:var(--muted);line-height:1.5}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+button{border:0;border-radius:11px;padding:12px 13px;font-weight:750;background:var(--g);color:white;font-size:14px}button.alt{background:#e8efe9;color:var(--g)}button.warn{background:#fff0d9;color:#75440e}button:disabled{opacity:.5}
+input,select{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px;background:white;font-size:15px;color:var(--ink)}
+label{display:block;font-size:12px;color:var(--muted);margin:9px 0 5px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #edf1ed;font-size:13px}.stat:last-child{border:0}
+.good,.warnbox,.bad,.infobox{padding:10px;border-radius:10px;font-size:12px;line-height:1.5}.good{background:var(--green);color:#205c32}.warnbox{background:var(--amber);color:#75440e}.bad{background:var(--red);color:#8b2f26}.infobox{background:var(--blue);color:#244c70}
+.pill{display:inline-block;padding:4px 8px;border-radius:99px;background:#edf2ed;color:#36533e;font-size:11px;margin:2px}
+#steps{max-height:230px;overflow:auto}.step{padding:8px 0;border-bottom:1px solid #edf1ed;font-size:13px}
+#routeChoices button{width:100%;text-align:left;margin:4px 0}.activeChoice{outline:2px solid #6aa17a}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:18px}
+@media(min-width:760px){.layout{display:grid;grid-template-columns:1.15fr .85fr;gap:12px}.layout>.col>.panel:first-child{margin-top:0}#map{height:620px}}
+</style></head>
+<body>
+<header><div><div class="brand">🚜 TRACTOR NAVI</div><div class="sub">Fahrzeugbewusste Routenplanung · Version 3</div></div><span style="font-size:11px">V3 BETA</span></header>
+<main>
+<div class="notice"><b>Sicherheits- und Datenhinweis:</b> Auch V3 kann keine vollständige Befahrbarkeit garantieren. ORS berücksichtigt erfasste OSM-Beschränkungen, aber unbekannte oder nicht eingetragene Brückenhöhen, Traglasten, Wegbreiten, Wegerechte, Kurven und lokale Schilder bleiben unbekannt. „Keine Einschränkung gefunden“ bedeutet NICHT „sicher“. Bitte vor Fahrt Beschilderung und Strecke prüfen. Diese App ist kein zertifiziertes Navigations- oder Freigabesystem.</div>
+<div class="layout">
+<div class="col">
+<div id="map"></div>
+<div class="panel">
+<h2>📍 Route planen</h2><div class="small" id="pointinfo">Karte antippen: erster Punkt = Start, letzter = Ziel, dazwischen Zwischenstopps.</div>
+<div class="row" style="margin-top:9px"><button class="alt" id="undo">Punkt zurück</button><button class="alt" id="clear">Route löschen</button></div>
+<div class="row" style="margin-top:8px"><button id="gps">GPS-Standort / Start</button><button id="calc">Traktorroute berechnen</button></div>
+<div class="row" style="margin-top:8px"><button class="alt" id="navStart">Live-Navigation starten</button><button class="alt" id="navStop">Navigation beenden</button></div>
+<div class="small" style="margin-top:8px">Für echte Fahrzeugrestriktionen API-Schlüssel eintragen. Ohne Schlüssel ist nur Demo-Routing verfügbar und wird ausdrücklich als ungeprüft markiert.</div>
+</div>
+<div class="panel"><h2>🧭 Live-Navigation</h2><div id="navstatus" class="infobox">Noch nicht gestartet. GPS und Sprachausgabe benötigen eine sichere HTTPS-Verbindung und Standortfreigabe.</div><div id="nextstep" class="small" style="margin-top:8px">Nächster Abbiegehinweis erscheint hier.</div></div>
+<div class="panel"><h2>Abbiegehinweise</h2><div id="steps" class="small">Nach der Berechnung erscheinen hier die Fahrhinweise.</div></div>
+</div>
+<div class="col">
+<div class="panel">
+<h2>🚜 Fahrzeugprofil</h2>
+<label>Profil auswählen</label><select id="profile"><option value="custom">Eigene Kombination</option><option value="solo">Traktor ohne Anhänger – Beispiel</option><option value="large">Traktor + großer Anhänger – Beispiel</option></select>
+<div class="grid">
+<div><label>Breite (m)</label><input id="width" type="number" step=".01" min=".5" value="2.55"></div>
+<div><label>Höhe (m)</label><input id="height" type="number" step=".01" min=".5" value="3.80"></div>
+<div><label>Gesamtlänge (m)</label><input id="length" type="number" step=".1" min="1" value="12"></div>
+<div><label>Gesamtgewicht (t)</label><input id="weight" type="number" step=".1" min=".1" value="18"></div>
+<div><label>Max. Achslast (t)</label><input id="axle" type="number" step=".1" min=".1" value="9"></div>
+<div><label>Wendekreis (m) – Info</label><input id="turn" type="number" step=".5" min="1" value="12"></div>
+</div>
+<label>Fahrzeugtyp</label><select id="vehicle"><option value="agricultural">Landwirtschaftliches Fahrzeug</option><option value="hgv">Schweres Nutzfahrzeug (HGV)</option></select>
+<label>Routenpriorität</label><select id="pref"><option value="recommended">Ausgewogene Fahrzeugroute</option><option value="shortest">Kürzere Route</option><option value="fastest">Schnellere Route</option></select>
+<label>OpenRouteService API-Schlüssel</label><input id="orskey" type="password" placeholder="ORS API key hier einfügen">
+<div class="small">Kostenloses Konto/Schlüssel: <a href="https://openrouteservice.org/dev/#/signup" target="_blank" rel="noopener">openrouteservice.org</a>. Der Schlüssel wird nur lokal in diesem Browser gespeichert und direkt an ORS gesendet. Nicht in gemeinsam genutzten Geräten verwenden.</div>
+<div class="row" style="margin-top:9px"><button class="alt" id="save">Profil & Schlüssel speichern</button><button class="alt" id="load">Gespeichertes laden</button></div>
+</div>
+<div class="panel"><h2>🛑 Streckenprüfung & Datenqualität</h2><div id="audit" class="small">Nach der Berechnung werden Routinghinweise und Datenlücken angezeigt.</div></div>
+<div class="panel"><h2>🛣️ Routenalternativen</h2><div id="routeChoices" class="small">Nach der Berechnung werden verfügbare Alternativen angezeigt.</div></div>
+<div class="panel"><h2>📊 Route</h2><div id="summary" class="small">Noch keine Route berechnet.</div></div>
+<div class="panel"><h2>Was V3 tatsächlich berücksichtigt</h2><div class="small">
+<span class="pill">Höhe</span><span class="pill">Breite</span><span class="pill">Länge</span><span class="pill">Gewicht</span><span class="pill">Achslast</span><span class="pill">Agrar-Fahrzeugtyp</span><span class="pill">Zugangstags</span><span class="pill">Alternativen</span><span class="pill">GPS</span><span class="pill">Sprachausgabe</span>
+<p>Die ORS-HGV-Engine kann die im OSM-Datensatz vorhandenen Maße und Fahrzeugzugänge in die Routenberechnung einbeziehen. Sie ist kein Spezialrouter für Traktoren. Feldweganteil, Anhängerschwenkbereich, Wenderadien und landwirtschaftliche Wegerechte sind nicht vollständig modelliert.</p>
+</div></div>
+</div></div>
+<footer>Karte © OpenStreetMap-Mitwirkende · Fahrzeugrouting: openrouteservice · Zusatzprüfung: OpenStreetMap Overpass · Internet erforderlich</footer>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const map=L.map('map').setView([48.895,8.698],12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+let pts=[],markers=[],routeLayers=[],routeFeatures=[],activeRoute=0,steps=[],watchId=null,navOn=false,stepCursor=0,userMarker=null,routeLine=[];
+const colors=['#168447','#2369ad','#bd751c'];
+function drawPts(){markers.forEach(m=>map.removeLayer(m));markers=[];pts.forEach((p,i)=>markers.push(L.marker(p).addTo(map).bindPopup((i===0?'Start':i===pts.length-1?'Ziel':'Zwischenpunkt')+' '+(i+1))));$('pointinfo').textContent=pts.length?pts.map((p,i)=>(i+1)+'. '+p.lat.toFixed(4)+', '+p.lng.toFixed(4)).join(' · '):'Karte antippen: erster Punkt = Start, letzter = Ziel, dazwischen Zwischenstopps.'}
+map.on('click',e=>{pts.push(e.latlng);drawPts()});
+$('undo').onclick=()=>{pts.pop();drawPts()};
+$('clear').onclick=()=>{pts=[];drawPts();clearRoutes();$('audit').textContent='Nach der Berechnung werden Routinghinweise und Datenlücken angezeigt.';$('summary').textContent='Noch keine Route berechnet.';$('steps').textContent='Nach der Berechnung erscheinen hier die Fahrhinweise.'};
+function clearRoutes(){routeLayers.forEach(l=>map.removeLayer(l));routeLayers=[];routeFeatures=[];steps=[];$('routeChoices').textContent='Keine Route vorhanden.'}
+function vals(){return {width:+$('width').value,height:+$('height').value,length:+$('length').value,weight:+$('weight').value,axle:+$('axle').value,turn:+$('turn').value,vehicle:$('vehicle').value,pref:$('pref').value,key:$('orskey').value.trim()}}
+$('profile').onchange=()=>{let p=$('profile').value,a=p==='solo'?[2.55,3.2,6.5,8,4,9]:p==='large'?[2.55,3.8,12,18,9,12]:null;if(a)'width height length weight axle turn'.split(' ').forEach((k,i)=>$(k).value=a[i])};
+$('save').onclick=()=>{let v=vals();localStorage.setItem('tn-v3-profile',JSON.stringify(v));alert('Fahrzeugprofil und API-Schlüssel wurden lokal gespeichert.')};
+$('load').onclick=()=>{let p=JSON.parse(localStorage.getItem('tn-v3-profile')||'null');if(!p){alert('Kein gespeichertes Profil gefunden.');return}Object.keys(p).forEach(k=>{let id=k==='key'?'orskey':k;if($(id))$(id).value=p[k]});alert('Profil geladen.')};
+function locate(){return new Promise((resolve,reject)=>{if(!navigator.geolocation)return reject(Error('GPS nicht verfügbar'));navigator.geolocation.getCurrentPosition(p=>resolve(p),e=>reject(e),{enableHighAccuracy:true,timeout:15000,maximumAge:5000})})}
+$('gps').onclick=async()=>{try{let p=await locate(),ll=L.latLng(p.coords.latitude,p.coords.longitude);map.setView(ll,16);if(userMarker)map.removeLayer(userMarker);userMarker=L.circleMarker(ll,{radius:8,color:'#08783a'}).addTo(map).bindPopup('Dein GPS-Standort');if(!pts.length){pts.push(ll);drawPts()}}catch(e){alert('Standort konnte nicht abgerufen werden: '+e.message)}};
+function announce(t){if('speechSynthesis'in window){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}}
+function fmtDist(m){return m>=1000?(m/1000).toFixed(1)+' km':Math.round(m)+' m'}
+function featureSteps(f){let out=[];for(const seg of (f.properties.segments||[]))for(const s of (seg.steps||[]))out.push({instruction:s.instruction||s.name||'Weiterfahren',distance:s.distance||0,way_points:s.way_points||[]});return out}
+function drawAlternatives(){
+ $('routeChoices').innerHTML='';
+ routeFeatures.forEach((f,i)=>{let b=document.createElement('button');b.className=i===activeRoute?'activeChoice':'';let sm=f.properties.summary||{};b.textContent=(i===0?'Route 1':'Alternative '+(i+1))+' · '+(sm.distance/1000).toFixed(1)+' km · '+Math.round(sm.duration/60)+' min';b.onclick=()=>selectRoute(i);$('routeChoices').appendChild(b)});
+}
+function selectRoute(i){
+ activeRoute=i;routeLayers.forEach(l=>map.removeLayer(l));routeLayers=[];
+ routeFeatures.forEach((f,j)=>{let l=L.geoJSON(f.geometry,{style:{color:colors[j%colors.length],weight:j===i?7:4,opacity:j===i?.9:.35,dashArray:j===i?null:'6 7'}}).addTo(map);routeLayers.push(l)});
+ const f=routeFeatures[i],sum=f.properties.summary||{},geom=f.geometry.coordinates;
+ routeLine=geom.map(c=>({lat:c[1],lng:c[0]}));steps=featureSteps(f);stepCursor=0;
+ map.fitBounds(routeLayers[i].getBounds(),{padding:[25,25]});
+ $('summary').innerHTML='<div class="stat"><b>Strecke</b><b>'+(sum.distance/1000).toFixed(1)+' km</b></div><div class="stat"><b>Geschätzte Zeit</b><b>'+Math.round(sum.duration/60)+' min</b></div><div class="stat"><b>Fahrzeugtyp</b><b>'+ (vals().vehicle==='agricultural'?'Landwirtschaft':'HGV')+'</b></div><div class="stat"><b>Maße</b><b>'+vals().width+' × '+vals().height+' m</b></div><div class="good" style="margin-top:8px">ORS-Fahrzeugprofil wurde mit den eingegebenen Abmessungen angefragt. Das Ergebnis gilt nur für die in OSM vorhandenen und vom Router ausgewerteten Daten.</div>';
+ $('steps').innerHTML=steps.slice(0,60).map((s,j)=>'<div class="step"><b>'+(j+1)+'.</b> '+s.instruction+' <span style="color:#68756c">('+fmtDist(s.distance)+')</span></div>').join('')||'Keine Abbiegehinweise geliefert.';
+ drawAlternatives();updateNextStep();
+}
+async function runORS(v){
+ const coords=pts.map(p=>[p.lng,p.lat]);
+ const body={coordinates:coords,instructions:true,language:'de',preference:v.pref,units:'m',alternative_routes:{target_count:3,weight_factor:1.4,share_factor:0.6},options:{vehicle_type:v.vehicle,profile_params:{restrictions:{width:v.width,height:v.height,length:v.length,weight:v.weight,axleload:v.axle}}},extra_info:['waytype','surface','roadaccessrestrictions']};
+ const res=await fetch('https://api.openrouteservice.org/v2/directions/driving-hgv/geojson',{method:'POST',headers:{'Authorization':v.key,'Content-Type':'application/json','Accept':'application/geo+json, application/json'},body:JSON.stringify(body)});
+ if(!res.ok){let msg=await res.text();throw Error('OpenRouteService '+res.status+': '+msg.slice(0,220))}
+ const data=await res.json();return data.features||[];
+}
+async function runDemo(){
+ const coords=pts.map(p=>p.lng+','+p.lat).join(';'),res=await fetch('https://router.project-osrm.org/route/v1/driving/'+coords+'?overview=full&geometries=geojson&steps=true&alternatives=2');
+ if(!res.ok)throw Error('Demo-Routing nicht erreichbar');const d=await res.json();if(d.code!=='Ok')throw Error('Keine Demo-Route gefunden');
+ return d.routes.map(r=>({type:'Feature',geometry:r.geometry,properties:{summary:{distance:r.distance,duration:r.duration},segments:r.legs.map(l=>({steps:l.steps.map(s=>({instruction:s.name||'Weiterfahren',distance:s.distance}))}))}}));
+}
+function nearRoute(el,coords){let c=el.center;if(!c)return false;let best=1e9;let stride=Math.max(1,Math.floor(coords.length/250));for(let i=0;i<coords.length;i+=stride){let p={lat:coords[i][1],lng:coords[i][0]},R=6371000,dx=(c.lat-p.lat)*Math.PI/180,dy=(c.lon-p.lng)*Math.PI/180;let d=2*R*Math.asin(Math.sqrt(Math.sin(dx/2)**2+Math.cos(p.lat*Math.PI/180)*Math.cos(c.lat*Math.PI/180)*Math.sin(dy/2)**2));best=Math.min(best,d)}return best<45}
+async function runAudit(feature,v){
+ const coords=feature.geometry.coordinates,lats=coords.map(c=>c[1]),lngs=coords.map(c=>c[0]),pad=.0015;
+ const bbox=[Math.min(...lats)-pad,Math.min(...lngs)-pad,Math.max(...lats)+pad,Math.max(...lngs)+pad];
+ const q='[out:json][timeout:25];(way["highway"]('+bbox.join(',')+'););out center tags;';
+ const res=await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q));if(!res.ok)throw Error('Overpass nicht erreichbar');
+ const els=(await res.json()).elements||[],close=els.filter(e=>nearRoute(e,coords)),issues=[],unknown=[],tracks=[],roads=[];
+ for(const e of close){let t=e.tags||{},name=t.name||t.highway||'Weg';let h=parseFloat(t.maxheight||t['maxheight:physical']),w=parseFloat(t.maxwidth),mw=parseFloat(t.maxweight),ml=parseFloat(t.maxlength),ax=parseFloat(t.maxaxleload);
+ if(Number.isFinite(h)&&h<v.height)issues.push('Höhenlimit '+h+' m bei '+name+' – Fahrzeug '+v.height+' m.');
+ if(Number.isFinite(w)&&w<v.width)issues.push('Breitenlimit '+w+' m bei '+name+' – Fahrzeug '+v.width+' m.');
+ if(Number.isFinite(mw)&&mw<v.weight)issues.push('Gewichtslimit '+mw+' t bei '+name+' – Fahrzeug '+v.weight+' t.');
+ if(Number.isFinite(ml)&&ml<v.length)issues.push('Längenlimit '+ml+' m bei '+name+' – Fahrzeug '+v.length+' m.');
+ if(Number.isFinite(ax)&&ax<v.axle)issues.push('Achslastlimit '+ax+' t bei '+name+' – eingegeben '+v.axle+' t.');
+ let access=[t.access,t.vehicle,t.motor_vehicle,t.agricultural,t.hgv].filter(Boolean).join('/');
+ if(['no','private','forestry'].some(x=>access.split('/').includes(x)))issues.push('Zugang prüfen: '+name+' ('+access+').');
+ if(['track','service','unclassified'].includes(t.highway))tracks.push(t.highway);
+ if(!t.maxheight&&!t.maxwidth&&!t.maxweight&&!t.maxaxleload)unknown.push(name);
+ if(t.width&&parseFloat(t.width)<v.width)issues.push('Physische Wegbreite laut OSM '+t.width+' m bei '+name+' – Fahrzeug '+v.width+' m.');
+ }
+ let html='<div class="stat"><b>OSM-Wege im Routenkorridor</b><b>'+close.length+'</b></div>';
+ if(issues.length)html+='<div class="bad"><b>Erfasste Konflikte / Zugangshinweise</b><br>'+issues.slice(0,16).map(x=>'• '+x).join('<br>')+'</div>';
+ else html+='<div class="good">Keine passenden Konflikte in den abgefragten Tags gefunden. Das ist KEIN Nachweis der Befahrbarkeit.</div>';
+ html+='<div class="warnbox" style="margin-top:8px"><b>Ungeprüft / Datenlücken</b><br>Brücken-Tragfähigkeit, reale Durchfahrtsbreite, Kurven- und Anhängerschwenkradius, Kreuzungsflächen, Wegoberfläche im aktuellen Zustand, Schranken, saisonale Sperrungen und Wegerecht sind nicht vollständig erfasst. Fehlende Angaben bleiben unbekannt.</div>';
+ html+='<p class="small">Wegklassen im Korridor: '+([...new Set(tracks)].join(', ')||'keine eindeutig zugeordneten Feld-/Servicewege')+'. Die App kann Feldwege derzeit nicht zuverlässig als Traktor-tauglich bestätigen.</p>';
+ $('audit').innerHTML=html;
+}
+function parseFloatSafe(x){let n=parseFloat(x);return Number.isFinite(n)?n:null}
+function parseLimit(x){return parseFloatSafe(String(x||'').replace(',','.'))}
+$('calc').onclick=async()=>{
+ if(pts.length<2){alert('Bitte mindestens Start und Ziel auf der Karte setzen.');return}
+ clearRoutes();$('summary').textContent='Route wird berechnet …';$('audit').textContent='Prüfe Kartendaten …';
+ try{
+  let v=vals(),features;
+  if(v.key){features=await runORS(v);if(!features.length)throw Error('ORS hat keine Route geliefert.')}
+  else {features=await runDemo();$('audit').innerHTML='<div class="bad"><b>Demo-Modus:</b> Kein ORS-Schlüssel hinterlegt. Die Route ist eine normale Auto-Route ohne Fahrzeugrestriktionen und darf nicht als Traktorroute verwendet werden.</div>'}
+  routeFeatures=features;selectRoute(0);
+  if(v.key){try{await runAudit(features[0],v)}catch(e){$('audit').innerHTML+='<div class="warnbox" style="margin-top:8px">Zusätzliche OSM-Prüfung nicht verfügbar: '+e.message+'. Streckenabschnitt bleibt ungeprüft.</div>'}}
+ }catch(e){$('summary').innerHTML='<div class="bad">Routenfehler: '+e.message+'</div>'}
+};
+function nearestPoint(pos){let best=Infinity,idx=0;routeLine.forEach((p,i)=>{let d=map.distance([pos.lat,pos.lng],[p.lat,p.lng]);if(d<best){best=d;idx=i}});return {distance:best,index:idx}}
+function updateNextStep(){if(!steps.length){$('nextstep').textContent='Keine Fahrhinweise verfügbar.';return}let s=steps[Math.min(stepCursor,steps.length-1)];$('nextstep').textContent='Als Nächstes: '+s.instruction+' · '+fmtDist(s.distance)}
+function onPosition(pos){
+ let p={lat:pos.coords.latitude,lng:pos.coords.longitude};if(userMarker)userMarker.setLatLng(p);else userMarker=L.circleMarker(p,{radius:8,color:'#0b6d38'}).addTo(map);
+ if(!routeLine.length)return;let n=nearestPoint(p);$('navstatus').textContent='GPS aktiv · '+Math.round(n.distance)+' m von der berechneten Linie entfernt.';
+ if(n.distance>80){$('navstatus').className='bad';$('navstatus').textContent='⚠️ Du bist ca. '+Math.round(n.distance)+' m von der Route entfernt. Bitte sicher anhalten und Route prüfen.';announce('Achtung. Du bist von der Route abgewichen. Bitte sicher anhalten.');return}
+ $('navstatus').className='good';
+ if(steps.length){let progress=n.index/Math.max(1,routeLine.length-1);let newCursor=Math.min(steps.length-1,Math.floor(progress*steps.length));if(newCursor>stepCursor){stepCursor=newCursor;updateNextStep();announce(steps[stepCursor].instruction)}}
+}
+$('navStart').onclick=async()=>{if(!routeLine.length){alert('Bitte zuerst eine Route berechnen.');return}if(!navigator.geolocation){alert('GPS nicht verfügbar.');return}if(watchId!==null)navigator.geolocation.clearWatch(watchId);navOn=true;$('navstatus').textContent='GPS-Navigation wird gestartet …';watchId=navigator.geolocation.watchPosition(onPosition,e=>{$('navstatus').textContent='GPS-Fehler: '+e.message},{enableHighAccuracy:true,maximumAge:1500,timeout:15000});if(steps.length)announce('Navigation gestartet. '+steps[0].instruction)};
+$('navStop').onclick=()=>{if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;navOn=false;$('navstatus').textContent='Navigation beendet.';if('speechSynthesis'in window)speechSynthesis.cancel()};
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
